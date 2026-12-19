@@ -33,9 +33,12 @@ export default function Home() {
 
   // Registration State
   const [name, setName] = useState('');
+  const [office, setOffice] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitTimeStr, setSubmitTimeStr] = useState('');
+  const [sheetSyncStatus, setSheetSyncStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [attemptNumber, setAttemptNumber] = useState<number | null>(null);
 
   // Quiz database & setup
   const [questionsData, setQuestionsData] = useState<QuestionsDatabase | null>(null);
@@ -60,6 +63,8 @@ export default function Home() {
   const [confettiList, setConfettiList] = useState<{ id: number; left: string; delay: string; color: string; size: string }[]>([]);
 
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const hasSubmittedRef = useRef(false);
+  const handleSubmitExamRef = useRef<(force?: boolean) => void>(() => {});
 
   // Clean metadata tag prefixes from question text
   const cleanQuestionText = (text: string): string => {
@@ -117,7 +122,6 @@ export default function Home() {
         setTimeLeft(prev => {
           if (prev <= 1) {
             if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
-            handleSubmitExam(true); // Auto submit
             return 0;
           }
           return prev - 1;
@@ -129,6 +133,13 @@ export default function Home() {
       if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
     };
   }, [screen, mode]);
+
+  // Auto-submit cleanly when countdown reaches 0
+  useEffect(() => {
+    if (screen === 'exam' && mode === 'thi-thu' && timeLeft === 0) {
+      handleSubmitExamRef.current(true);
+    }
+  }, [timeLeft, screen, mode]);
 
   // Track viewed questions
   useEffect(() => {
@@ -177,6 +188,9 @@ export default function Home() {
     });
 
     // Reset quiz stats
+    hasSubmittedRef.current = false;
+    setSheetSyncStatus('idle');
+    setAttemptNumber(null);
     setCurrentExamQuestions(processed);
     setCurrentQuestionIndex(0);
     setSelectedReviewQuestionIdx(null);
@@ -212,12 +226,66 @@ export default function Home() {
     return base;
   };
 
+  // Confetti triggering mechanism
+  const triggerFireworks = () => {
+    const list = Array.from({ length: 50 }).map((_, i) => ({
+      id: i,
+      left: Math.random() * 100 + 'vw',
+      delay: Math.random() * 2 + 's',
+      color: ['#ff6600', '#ff9900', '#ffd700', '#2ecc71', '#3498db'][Math.floor(Math.random() * 5)],
+      size: Math.random() * 8 + 6 + 'px'
+    }));
+    setConfettiList(list);
+
+    // Clean up confetti after 5 seconds
+    setTimeout(() => {
+      setConfettiList([]);
+    }, 5000);
+  };
+
+  // Persist mock exam result to Google Sheets
+  const saveExamResultToSheet = async (correctCount: number, totalQuestions: number) => {
+    setSheetSyncStatus('saving');
+    try {
+      const response = await fetch('/api/exam-results', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hoTen: name.trim(),
+          vanPhong: office.trim(),
+          deThi: `Đề số ${selectedExamId.replace('de_', '')}`,
+          soCauDung: correctCount,
+          tongCau: totalQuestions,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.saved) {
+        setSheetSyncStatus('error');
+        return;
+      }
+
+      if (typeof data.lanThi === 'number') {
+        setAttemptNumber(data.lanThi);
+      }
+      setSheetSyncStatus('saved');
+    } catch (err) {
+      console.error('Failed to save exam result to Google Sheet:', err);
+      setSheetSyncStatus('error');
+    }
+  };
+
   // Submit and evaluate exam
   function handleSubmitExam(force = false) {
     if (!force) {
       setShowConfirmModal(true);
       return;
     }
+
+    if (hasSubmittedRef.current) {
+      return;
+    }
+    hasSubmittedRef.current = true;
 
     setShowConfirmModal(false);
     if (timerIntervalRef.current) clearInterval(timerIntervalRef.current);
@@ -252,25 +320,16 @@ export default function Home() {
       triggerFireworks();
     }
 
+    if (mode === 'thi-thu') {
+      void saveExamResultToSheet(correct, currentExamQuestions.length);
+    }
+
     setScreen('result');
   }
 
-  // Confetti triggering mechanism
-  const triggerFireworks = () => {
-    const list = Array.from({ length: 50 }).map((_, i) => ({
-      id: i,
-      left: Math.random() * 100 + 'vw',
-      delay: Math.random() * 2 + 's',
-      color: ['#ff6600', '#ff9900', '#ffd700', '#2ecc71', '#3498db'][Math.floor(Math.random() * 5)],
-      size: Math.random() * 8 + 6 + 'px'
-    }));
-    setConfettiList(list);
-
-    // Clean up confetti after 5 seconds
-    setTimeout(() => {
-      setConfettiList([]);
-    }, 5000);
-  };
+  useEffect(() => {
+    handleSubmitExamRef.current = handleSubmitExam;
+  });
 
   const handleLoginAndMode = (selectedMode: 'luyen-thi' | 'thi-thu') => {
     if (!name.trim()) {
@@ -279,6 +338,7 @@ export default function Home() {
     }
     if (password === '88888888') {
       setName(name.trim());
+      setOffice(office.trim());
       setMode(selectedMode);
       setScreen('dashboard');
     } else {
@@ -396,6 +456,19 @@ export default function Home() {
                   />
                 </div>
 
+                <div className="form-group" style={{ marginBottom: '12px' }}>
+                  <label htmlFor="office-input" style={{ fontSize: '0.8rem', fontWeight: 700 }}>Văn phòng (không bắt buộc)</label>
+                  <input
+                    id="office-input"
+                    type="text"
+                    className="form-control"
+                    placeholder="Nhập tên văn phòng (có thể bỏ qua)"
+                    value={office}
+                    onChange={(e) => setOffice(e.target.value)}
+                    style={{ padding: '10px 12px', fontSize: '0.9rem' }}
+                  />
+                </div>
+
                 <div className="form-group" style={{ marginBottom: '16px' }}>
                   <label htmlFor="password-input" style={{ fontSize: '0.8rem', fontWeight: 700 }}>Mật khẩu</label>
                   <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -475,6 +548,11 @@ export default function Home() {
             <div className="user-profile">
               <p>Chào mừng thí sinh</p>
               <h2>{name}</h2>
+              {office && (
+                <p style={{ opacity: 0.9, fontSize: '0.9rem', marginTop: '4px' }}>
+                  Văn phòng: {office}
+                </p>
+              )}
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginTop: '8px' }}>
                 <span className="badge-mode" style={{ marginTop: 0 }}>
                   Chế độ: {mode === 'luyen-thi' ? 'Luyện thi' : 'Thi thử (60 phút)'}
@@ -803,6 +881,12 @@ export default function Home() {
                   <span className="result-detail-val">Đề số {selectedExamId.replace('de_', '')}</span>
                   <span className="result-detail-lbl">Đề thi</span>
                 </div>
+                {office && (
+                  <div className="result-detail-item" style={{ gridColumn: 'span 2', borderTop: '1px solid var(--border-color)', paddingTop: '12px', marginTop: '4px' }}>
+                    <span className="result-detail-val">{office}</span>
+                    <span className="result-detail-lbl">Văn phòng</span>
+                  </div>
+                )}
                 <div className="result-detail-item" style={{ borderTop: '1px solid var(--border-color)', paddingTop: '12px', marginTop: '4px' }}>
                   <span className="result-detail-val">{mode === 'luyen-thi' ? 'Luyện tập' : 'Thi thử'}</span>
                   <span className="result-detail-lbl">Chế độ</span>
@@ -818,6 +902,43 @@ export default function Home() {
                   <span className="result-detail-lbl">Thời gian nộp bài</span>
                 </div>
               </div>
+
+              {mode === 'thi-thu' && sheetSyncStatus !== 'idle' && (
+                <div
+                  style={{
+                    marginBottom: '16px',
+                    padding: '10px 14px',
+                    borderRadius: '6px',
+                    fontSize: '0.88rem',
+                    fontWeight: 600,
+                    backgroundColor:
+                      sheetSyncStatus === 'saved'
+                        ? '#f0fdf4'
+                        : sheetSyncStatus === 'error'
+                          ? '#fef2f2'
+                          : '#eff6ff',
+                    color:
+                      sheetSyncStatus === 'saved'
+                        ? '#15803d'
+                        : sheetSyncStatus === 'error'
+                          ? '#b91c1c'
+                          : '#1d4ed8',
+                    border: `1px solid ${
+                      sheetSyncStatus === 'saved'
+                        ? '#bbf7d0'
+                        : sheetSyncStatus === 'error'
+                          ? '#fecaca'
+                          : '#bfdbfe'
+                    }`,
+                  }}
+                >
+                  {sheetSyncStatus === 'saving' && '⏳ Đang lưu kết quả thi vào Google Sheet...'}
+                  {sheetSyncStatus === 'saved' &&
+                    `✅ Đã lưu kết quả vào Google Sheet${attemptNumber ? ` (Lần thi thứ ${attemptNumber})` : ''}`}
+                  {sheetSyncStatus === 'error' &&
+                    '⚠️ Chưa lưu được kết quả lên Google Sheet (vui lòng kiểm tra cấu hình webhook).'}
+                </div>
+              )}
 
               <div style={{ display: 'flex', gap: '16px', justifyContent: 'center', marginBottom: '10px' }}>
                 <button
