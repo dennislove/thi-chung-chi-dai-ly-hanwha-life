@@ -243,14 +243,19 @@ export default function Home() {
     }, 5000);
   };
 
-  // Persist mock exam result to Google Sheets
-  const saveExamResultToSheet = async (correctCount: number, totalQuestions: number) => {
+  // Persist exam result to Google Sheets (separated by Thi thử / Luyện thi sheet)
+  const saveExamResultToSheet = async (
+    correctCount: number,
+    totalQuestions: number,
+    examMode: 'luyen-thi' | 'thi-thu'
+  ) => {
     setSheetSyncStatus('saving');
     try {
       const response = await fetch('/api/exam-results', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          cheDo: examMode,
           hoTen: name.trim(),
           vanPhong: office.trim(),
           deThi: `Đề số ${selectedExamId.replace('de_', '')}`,
@@ -320,8 +325,8 @@ export default function Home() {
       triggerFireworks();
     }
 
-    if (mode === 'thi-thu') {
-      void saveExamResultToSheet(correct, currentExamQuestions.length);
+    if (mode === 'thi-thu' || mode === 'luyen-thi') {
+      void saveExamResultToSheet(correct, currentExamQuestions.length, mode);
     }
 
     setScreen('result');
@@ -903,7 +908,7 @@ export default function Home() {
                 </div>
               </div>
 
-              {mode === 'thi-thu' && sheetSyncStatus !== 'idle' && (
+              {(mode === 'thi-thu' || mode === 'luyen-thi') && sheetSyncStatus !== 'idle' && (
                 <div
                   style={{
                     marginBottom: '16px',
@@ -932,9 +937,9 @@ export default function Home() {
                     }`,
                   }}
                 >
-                  {sheetSyncStatus === 'saving' && '⏳ Đang lưu kết quả thi vào Google Sheet...'}
+                  {sheetSyncStatus === 'saving' && '⏳ Đang lưu kết quả vào Google Sheet...'}
                   {sheetSyncStatus === 'saved' &&
-                    `✅ Đã lưu kết quả vào Google Sheet${attemptNumber ? ` (Lần thi thứ ${attemptNumber})` : ''}`}
+                    `✅ Đã lưu kết quả vào sheet "${mode === 'luyen-thi' ? 'Luyện thi' : 'Thi thử'}"${attemptNumber ? ` (Lần thứ ${attemptNumber})` : ''}`}
                   {sheetSyncStatus === 'error' &&
                     '⚠️ Chưa lưu được kết quả lên Google Sheet (vui lòng kiểm tra cấu hình webhook).'}
                 </div>

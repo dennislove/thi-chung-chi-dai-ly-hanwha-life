@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
     const hoTen = typeof body.hoTen === 'string' ? body.hoTen.trim() : '';
     const vanPhong = typeof body.vanPhong === 'string' ? body.vanPhong.trim() : '';
     const deThi = typeof body.deThi === 'string' ? body.deThi.trim() : '';
+    const cheDo = body.cheDo === 'luyen-thi' ? 'luyen-thi' : 'thi-thu';
     const soCauDung = Number(body.soCauDung);
     const tongCau = Number(body.tongCau);
 
@@ -64,6 +65,7 @@ export async function POST(req: NextRequest) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        cheDo,
         thoiGian,
         hoTen,
         vanPhong,
@@ -78,7 +80,7 @@ export async function POST(req: NextRequest) {
     });
 
     const rawText = await upstreamRes.text();
-    let parsed: { success?: boolean; lanThi?: number; error?: string } | null = null;
+    let parsed: { success?: boolean; sheetName?: string; lanThi?: number; error?: string } | null = null;
     try {
       parsed = JSON.parse(rawText);
     } catch {
@@ -93,6 +95,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       saved: true,
+      sheetName: parsed?.sheetName ?? (cheDo === 'luyen-thi' ? 'Luyện thi' : 'Thi thử'),
       lanThi: parsed?.lanThi ?? null,
       thoiGian,
       tyLe,
